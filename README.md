@@ -48,6 +48,7 @@ curling match, not a target-shooting mini-game:
 - **Mouse** — aim the broom (the dotted ghost shows the stone's line)
 - **Wheel / ↑ ↓** — weight, with guard / draw / hit markers
 - **A / D** — curl left or right · **Draw / Guard / Takeout** presets
+- **H / Skip's advice** — your skip reads the house and sets the line, weight and curl for the shot she would play; nudge it or throw it as called
 - **Click / SPACE** — deliver; then **hold** to sweep, release to let it curl
 - **M** — mute · **R** — back to the menu
 

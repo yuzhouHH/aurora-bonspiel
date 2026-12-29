@@ -137,6 +137,42 @@ export class Game {
     this.refreshGhost();
   }
 
+  // Skip's advice: run the same shot solver Ember uses, but for Aurora,
+  // and set the player's line, weight and curl to the shot it picks. The
+  // player can still nudge the aim, change the weight, or ignore it.
+  askSkip() {
+    if (this.phase !== "aim") return;
+    const s = this.state;
+    const shot = chooseShot({
+      stones: s.stones, team: 0, hammer: s.hammer === 0,
+      stonesLeft: 8 - s.thrownByTeam[0], thrownCount: s.thrownCount,
+      end: s.end, endsTotal: s.endsTotal, score: s.score,
+      difficulty: "champion",
+      // Deterministic advice: ai.js adds Box-Muller gaussian error, and
+      // with v = 0.25 the cos(2πv) term is 0, so the error vanishes and
+      // the player gets the solver's exact line and weight.
+      rng: () => 0.25,
+    });
+    this.aim.angle = shot.angle;
+    this.aim.power = shot.power;
+    this.aim.curlDir = shot.curlDir;
+    this.aim.curlAmt = shot.curlAmt;
+    this.preset = "";
+    this.refreshGhost();
+    // Broom target: the shot stone for a hit, otherwise where the ghost
+    // stone comes to rest (clamped onto the sheet for a blank / roll-out).
+    const hitTarget = (shot.kind === "takeout" || shot.kind === "clear")
+      ? countingStones(s.stones).find((st) => st.team === 1) : null;
+    const rest = this.aim.path && this.aim.path[this.aim.path.length - 1];
+    const spot = hitTarget || rest || { x: SHEET.teeX, z: 0 };
+    this.aim.target = {
+      x: Math.max(SHEET.hogX, Math.min(SHEET.backX, spot.x)),
+      z: Math.max(-3.6, Math.min(3.6, spot.z)),
+    };
+    // Kept short: the scorecard commentary line is a single row.
+    this.commentary = `Skip's advice: ${shot.label}.`;
+  }
+
   setAimTarget(x, z) {
     this.aim.target = { x, z };
     // Aim a touch wide of the broom; the curl brings it back.
@@ -511,7 +547,8 @@ if (typeof document !== "undefined") {
           if (key === "curl") {
             game.aim.curlDir *= -1;
             game.setAimTarget(game.aim.target.x, game.aim.target.z);
-          } else game.applyPreset(key);
+          } else if (key === "advice") game.askSkip();
+          else game.applyPreset(key);
           sfx.click();
           return;
         }
@@ -537,6 +574,7 @@ if (typeof document !== "undefined") {
       else if (game.phase === "sliding" && game.state.turn === 0) game.sweeping = true;
     }
     if (game.phase === "aim") {
+      if (key === "h") game.askSkip();
       if (key === "a" || key === "d") {
         game.aim.curlDir = key === "a" ? 1 : -1;
         game.setAimTarget(game.aim.target.x, game.aim.target.z);

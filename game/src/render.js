@@ -13,11 +13,13 @@ export const unpx = (p) => (p - SX) / SCALE;
 export const unpz = (p) => (p - SZ) / SCALE;
 
 // Clickable rectangles, shared with main.js input handling.
+// Five buttons spanning the controls panel's width (430..930), 8px gaps.
 export const BUTTONS = {
-  draw: { x: 430, y: 742, w: 104, h: 40, label: "Draw" },
-  guard: { x: 544, y: 742, w: 104, h: 40, label: "Guard" },
-  takeout: { x: 658, y: 742, w: 118, h: 40, label: "Takeout" },
-  curl: { x: 786, y: 742, w: 118, h: 40, label: "Curl: left" },
+  draw: { x: 430, y: 742, w: 76, h: 40, label: "Draw" },
+  guard: { x: 514, y: 742, w: 80, h: 40, label: "Guard" },
+  takeout: { x: 602, y: 742, w: 92, h: 40, label: "Takeout" },
+  curl: { x: 702, y: 742, w: 100, h: 40, label: "Curl: left" },
+  advice: { x: 810, y: 742, w: 120, h: 40, label: "Skip's advice" },
 };
 export const MENU = {
   play: { x: 490, y: 470, w: 300, h: 58 },
@@ -360,14 +362,16 @@ function drawControls(ctx, view) {
       `bold 20px ${FONT}`, "#ffffff");
     text(ctx, view.aim.curlDir > 0 ? "curls left" : "curls right",
       mx + mw + 62, y + 82, `bold 15px ${FONT}`, "#5eead4");
-    text(ctx, "Click or SPACE to deliver · A/D flips the curl",
+    text(ctx, "Click or SPACE to deliver · A/D curl · H skip's advice",
       x + 18, y + 126, `14px ${FONT}`, "#cbd5e1");
     for (const key of Object.keys(BUTTONS)) {
       const b = BUTTONS[key];
       const active = view.preset === key;
-      ctx.fillStyle = active ? "#0f766e" : "#16405c";
+      // The advice button is amber: help, not a weight preset.
+      ctx.fillStyle = active ? "#0f766e" : key === "advice" ? "#6b4408" : "#16405c";
       rr(ctx, b.x, b.y, b.w, b.h, 10); ctx.fill();
-      ctx.strokeStyle = active ? "#5eead4" : "rgba(125,211,252,0.45)";
+      ctx.strokeStyle = active ? "#5eead4"
+        : key === "advice" ? "rgba(251,191,36,0.75)" : "rgba(125,211,252,0.45)";
       ctx.lineWidth = 1.5; ctx.stroke();
       text(ctx, key === "curl" ? (view.aim.curlDir > 0 ? "Curl: left" : "Curl: right") : b.label,
         b.x + b.w / 2, b.y + 26, `bold 16px ${FONT}`, "#f0fdfa", "center");
