@@ -239,7 +239,16 @@ function drawHud(ctx, view) {
   const s = view.state;
   // Title
   text(ctx, "AURORA BONSPIEL", 40, 44, `bold 27px ${FONT}`, "#e0f2fe");
-  text(ctx, "Frostline Curling Club · night final", 40, 68, `15px ${FONT}`, "#7dd3fc");
+  text(ctx, view.mode === "ladder" && view.ladder
+    ? `Bonspiel ladder · ${view.ladder.roundLabel}` : "Frostline Curling Club · night final",
+  40, 68, `15px ${FONT}`, "#7dd3fc");
+  // Ice report chip: tonight's conditions, which really move the stone.
+  if (view.ice && view.phase !== "menu") {
+    ctx.fillStyle = "rgba(8,47,73,0.82)"; rr(ctx, 40, 80, 300, 30, 15); ctx.fill();
+    ctx.strokeStyle = "rgba(125,211,252,0.65)"; ctx.lineWidth = 1.5; ctx.stroke();
+    text(ctx, `🧊 ICE: ${view.ice.name.toUpperCase()}`, 56, 100,
+      `bold 14px ${FONT}`, "#bae6fd");
+  }
   // Score centre
   const cx = W / 2;
   ctx.fillStyle = "rgba(8,30,50,0.72)"; rr(ctx, cx - 252, 14, 504, 86, 14); ctx.fill();
@@ -362,8 +371,10 @@ function drawControls(ctx, view) {
       `bold 20px ${FONT}`, "#ffffff");
     text(ctx, view.aim.curlDir > 0 ? "curls left" : "curls right",
       mx + mw + 62, y + 82, `bold 15px ${FONT}`, "#5eead4");
-    text(ctx, "Click or SPACE to deliver · A/D curl · H skip's advice",
-      x + 18, y + 126, `14px ${FONT}`, "#cbd5e1");
+    text(ctx, view.aim.prediction || "", x + 18, y + 126,
+      `bold 15px ${FONT}`, "#5eead4");
+    text(ctx, "Click deliver · A/D curl · H advice · V replay",
+      x + 352, y + 126, `13px ${FONT}`, "#94a3b8");
     for (const key of Object.keys(BUTTONS)) {
       const b = BUTTONS[key];
       const active = view.preset === key;
@@ -402,16 +413,36 @@ function drawControls(ctx, view) {
 function drawAim(ctx, view) {
   if (view.phase !== "aim" || !view.aim.path) return;
   const path = view.aim.path;
-  ctx.fillStyle = "rgba(15,118,110,0.85)";
-  for (let i = 2; i < path.length; i += 2) {
-    const p = path[i];
-    circle(ctx, px(p.x), pz(p.z), 3.2); ctx.fill();
+  // Shot tracer: a glowing ribbon along the predicted line, brighter as
+  // the stone would slow and break.
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (let i = 1; i < path.length; i++) {
+    const f = i / path.length;
+    ctx.strokeStyle = `rgba(13,148,136,${0.25 + f * 0.65})`;
+    ctx.lineWidth = 3 + f * 5;
+    ctx.beginPath();
+    ctx.moveTo(px(path[i - 1].x), pz(path[i - 1].z));
+    ctx.lineTo(px(path[i].x), pz(path[i].z));
+    ctx.stroke();
+  }
+  // Ghost stones: where every stone would come to rest, not just yours.
+  if (view.aim.predicted) {
+    for (const g of view.aim.predicted) {
+      if (g.out) continue;
+      const now = view.state.stones.find((s) => s.id === g.id);
+      const moved = !now || Math.hypot(g.x - now.x, g.z - now.z) > 0.06;
+      if (!moved) continue;
+      drawStone(ctx, px(g.x), pz(g.z), SHEET.stoneR * SCALE, g.team, 0.5, 0.42);
+      ctx.strokeStyle = g.team === 0 ? "#0f766e" : "#c2410c";
+      ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+      circle(ctx, px(g.x), pz(g.z), SHEET.stoneR * SCALE + 5); ctx.stroke();
+      ctx.setLineDash([]);
+    }
   }
   const end = path[path.length - 1];
-  drawStone(ctx, px(end.x), pz(end.z), SHEET.stoneR * SCALE, 0, 0.5, 0.45);
-  ctx.strokeStyle = "#0f766e"; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
-  circle(ctx, px(end.x), pz(end.z), SHEET.stoneR * SCALE + 5); ctx.stroke();
-  ctx.setLineDash([]);
+  if (!view.aim.predicted) {
+    drawStone(ctx, px(end.x), pz(end.z), SHEET.stoneR * SCALE, 0, 0.5, 0.45);
+  }
   // Thrower crouched at the hack with the stone
   drawStone(ctx, px(SHEET.hackX), SZ, SHEET.stoneR * SCALE, 0, 0.5);
   drawPerson(ctx, px(SHEET.hackX) - 34, SZ + 6, TEAMS[0].color, TEAMS[0].dark,

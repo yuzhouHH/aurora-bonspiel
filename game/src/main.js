@@ -5,9 +5,9 @@
 
 import {
   SHEET, TEAMS, makeStone, launch, stepStones, anyMoving, simulateThrow,
-  settleThrow, scoreEnd, countingStones, cloneStones,
+  settleThrow, scoreEnd, countingStones, cloneStones, setIce, iceForEnd,
 } from "./physics.js";
-import { chooseShot, DIFFICULTIES } from "./ai.js";
+import { chooseShot, DIFFICULTIES, evaluate } from "./ai.js";
 import { drawScene, BUTTONS, MENU, W, H, unpx, unpz } from "./render.js";
 import * as sfx from "./audio.js";
 
@@ -39,6 +39,8 @@ function startEnd(state) {
   state.thrownByTeam = [0, 0];
   state.thrownCount = 0;
   state.turn = firstThrower(state);
+  // The ice report for this end: conditions genuinely change the physics.
+  state.ice = setIce(iceForEnd(state.end));
 }
 
 export class Game {
@@ -52,7 +54,15 @@ export class Game {
     this.commentary = "Welcome to the Frostline Curling Club.";
     this.controlHint = "";
     this.aim = { angle: 0, power: 6.3, curlDir: 1, curlAmt: 0.75,
-      target: { x: SHEET.teeX, z: 0 }, path: null };
+      target: { x: SHEET.teeX, z: 0 }, path: null, predicted: null,
+      prediction: "" };
+    this.state.ice = setIce(iceForEnd(3));
+    this.lastGrade = null;
+    this.stats = { shots: 0, gradePoints: 0, takeouts: 0, shotStones: 0 };
+    this.mode = "final";
+    this.ladder = null;
+    this.replay = null;
+    this.lastReplay = null;
     this.preset = "draw";
     this.sweeping = false;
     this.brushTrail = [];
@@ -85,6 +95,10 @@ export class Game {
       sweeping: this.sweeping, brushTrail: this.brushTrail,
       particles: this.particles, overlay: this.overlay, menu: this.menu,
       difficultyName: this.difficultyName, aiLabel: this.aiLabel,
+      ice: this.state.ice, lastGrade: this.lastGrade, stats: this.stats,
+      mode: this.mode, ladder: this.ladder,
+      replay: this.phase === "replay" ? this.replay : null,
+      hasReplay: !!this.lastReplay,
     };
   }
 
@@ -93,8 +107,8 @@ export class Game {
     this.difficultyName = DIFFICULTIES.find((d) => d.id === this.menu.difficulty).name;
     this.tutorial = null;
     startEnd(this.state);
-    this.message = "End 1 — you have the hammer. Ember throws first.";
-    this.commentary = "The final begins under a green sky.";
+    this.message = `End 1 — you have the hammer. ${TEAMS[1].name} throws first.`;
+    this.commentary = `Ice report: ${this.state.ice.name} — ${this.state.ice.note}.`;
     this.nextTurn();
   }
 
@@ -127,10 +141,12 @@ export class Game {
 
   applyPreset(name, keepAim = false) {
     this.preset = name;
-    if (name === "draw") this.aim.power = 6.3;
-    if (name === "guard") this.aim.power = 5.55;
+    // Preset weights are quoted for standard ice; scale for tonight's ice.
+    const iceScale = Math.sqrt((this.state.ice || { friction: 1 }).friction);
+    if (name === "draw") this.aim.power = 6.3 * iceScale;
+    if (name === "guard") this.aim.power = 5.55 * iceScale;
     if (name === "takeout") {
-      this.aim.power = 8.4;
+      this.aim.power = 8.4 * iceScale;
       const shot = countingStones(this.state.stones).find((st) => st.team === 1);
       if (shot && !keepAim) this.setAimTarget(shot.x, shot.z);
     }
@@ -186,6 +202,21 @@ export class Game {
     const sim = simulateThrow(this.state.stones, 0, this.aim.angle,
       this.aim.power, this.aim.curlDir, this.aim.curlAmt);
     this.aim.path = sim.path;
+    // Predicted outcome: settle the simulated throw under the real rules
+    // (hog line, free guard zone) and read who would be sitting what.
+    const before = cloneStones(this.state.stones);
+    const notes = settleThrow(sim.stones, sim.thrown, before,
+      this.state.thrownCount + 1);
+    this.aim.predicted = sim.stones;
+    const result = scoreEnd(sim.stones);
+    this.aim.prediction = notes.includes("hog")
+      ? "Predicted: short — hog-line violation"
+      : notes.includes("free-guard")
+        ? "Predicted: free guard zone — stone removed"
+        : result
+          ? `Predicted: ${TEAMS[result.team].name} sitting ${result.points}`
+            + (sim.contact ? " · contact" : "")
+          : "Predicted: blank house" + (sim.contact ? " · contact" : "");
   }
 
   deliver(team, angle, power, curlDir, curlAmt) {
@@ -344,6 +375,7 @@ export class Game {
       this.state.end++;
       startEnd(this.state);
       this.message = `End ${this.state.end} — ${TEAMS[this.state.hammer].name} has the hammer.`;
+      this.commentary = `Ice report: ${this.state.ice.name} — ${this.state.ice.note}.`;
       this.nextTurn();
     } else if (this.phase === "matchOver") {
       this.overlay = null;
@@ -428,8 +460,9 @@ export function buildShotView(name) {
     ];
     s.thrownByTeam = [5, 6]; s.thrownCount = 11;
     game.phase = "aim";
+    s.ice = setIce("keen");
     game.message = "Your stone 6 of 8 — draw around the guard.";
-    game.commentary = "Ember sits two; the button is open on the left.";
+    game.commentary = "Keen ice tonight: ease off, it breaks late.";
     game.setAimTarget(SHEET.teeX - 0.1, -0.62);
     game.applyPreset("draw");
   } else if (name === "sweep") {

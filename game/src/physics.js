@@ -27,6 +27,36 @@ const SWEEP_CURL = 0.52;      // sweeping also straightens the stone
 const RESTITUTION = 0.93;     // stone-on-stone bounciness
 const STOP_SPEED = 0.035;
 
+// The ice report: conditions change from end to end, the way a real sheet
+// speeds up as it is played on and frosts over late at night. Friction and
+// curl multipliers feed every simulation, so the aim ghost, Skip's advice
+// and Ember's solver all read the same ice the stone will slide on.
+export const ICE_CONDITIONS = [
+  { id: "standard", name: "Standard ice", friction: 1.0, curl: 1.0,
+    note: "true weight, honest curl" },
+  { id: "keen", name: "Keen ice", friction: 0.87, curl: 1.18,
+    note: "runs fast — ease off the weight, late break" },
+  { id: "heavy", name: "Heavy ice", friction: 1.15, curl: 0.8,
+    note: "slow and straight — throw it harder" },
+  { id: "frosty", name: "Frosty ice", friction: 1.05, curl: 1.32,
+    note: "grabby frost — big curl, sweep early" },
+];
+let ice = ICE_CONDITIONS[0];
+export function setIce(condition) {
+  ice = typeof condition === "string"
+    ? ICE_CONDITIONS.find((c) => c.id === condition) || ICE_CONDITIONS[0]
+    : condition;
+  return ice;
+}
+export function getIce() { return ice; }
+// Deterministic rotation so a match's ice story is the same every run:
+// a fair first end, then the sheet changes character.
+export function iceForEnd(end) {
+  const order = ["standard", "keen", "standard", "heavy",
+    "keen", "frosty", "heavy", "keen", "frosty", "standard", "keen"];
+  return ICE_CONDITIONS.find((c) => c.id === order[(end - 1) % order.length]);
+}
+
 export function makeStone(team, x, z) {
   return { team, x, z, vx: 0, vz: 0, rot: 0, moving: false, out: false, id: Math.random() };
 }
@@ -96,11 +126,12 @@ export function stepStones(stones, dt, sweeping) {
     }
     const isDelivered = s.curlDir !== undefined && s.delivered;
     const brush = sweeping && isDelivered;
-    const decel = FRICTION * (brush ? SWEEP_FRICTION : 1);
+    const decel = FRICTION * ice.friction * (brush ? SWEEP_FRICTION : 1);
     // Curl grows as the stone slows: the classic late break.
     if (isDelivered && s.curlAmt > 0) {
       const slowFactor = Math.min(1.8, Math.max(0.35, 2.15 - speed * 0.24));
-      const lat = s.curlDir * CURL * s.curlAmt * slowFactor * (brush ? SWEEP_CURL : 1);
+      const lat = s.curlDir * CURL * ice.curl * s.curlAmt * slowFactor
+        * (brush ? SWEEP_CURL : 1);
       const px = -s.vz / speed, pz = s.vx / speed; // left of travel
       s.vx += px * lat * dt;
       s.vz += pz * lat * dt;
@@ -219,5 +250,5 @@ export function settleThrow(stones, thrown, before, thrownCount) {
 
 // Launch speed whose stone, unswept and uncurled, stops at distance d.
 export function speedForDistance(d) {
-  return Math.sqrt(2 * FRICTION * Math.max(0, d));
+  return Math.sqrt(2 * FRICTION * ice.friction * Math.max(0, d));
 }
