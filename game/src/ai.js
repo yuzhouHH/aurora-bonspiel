@@ -136,6 +136,16 @@ export function chooseShot(ctx) {
     const solved = solveFor(stones, team, plan.target, plan.opts);
     // A blank is only worth it if it really blanks.
     let value = solved.value;
+    // Club personalities: Midnight hunts the hit, Glacier plays the
+    // percentages behind guards. Style bends plan choice, never physics.
+    if (ctx.style === "aggressive"
+        && (plan.kind === "takeout" || plan.kind === "clear")) value += 1.3;
+    if (ctx.style === "patient"
+        && (plan.kind === "guard" || plan.kind === "draw"
+          || plan.kind === "freeze")) value += 1.0;
+    if (ctx.style === "patient" && plan.kind === "takeout" && !lastStone) {
+      value -= 0.7;
+    }
     if (plan.kind === "blank") {
       const after = scoreEnd(solved.sim.stones.filter((s) => !s.out));
       value = after ? -50 : 7.5;

@@ -22,8 +22,9 @@ export const BUTTONS = {
   advice: { x: 810, y: 742, w: 120, h: 40, label: "Skip's advice" },
 };
 export const MENU = {
-  play: { x: 490, y: 470, w: 300, h: 58 },
-  tutorial: { x: 490, y: 544, w: 300, h: 50 },
+  play: { x: 490, y: 452, w: 300, h: 52 },
+  ladder: { x: 490, y: 514, w: 300, h: 46 },
+  tutorial: { x: 490, y: 570, w: 300, h: 44 },
   ends: [4, 6, 8, 10].map((n, i) => ({ n, x: 470 + i * 88, y: 372, w: 76, h: 42 })),
   diffs: ["club", "pro", "champion"].map((id, i) => ({ id, x: 420 + i * 152, y: 428, w: 140, h: 34 })),
 };
@@ -311,6 +312,13 @@ function drawScorecard(ctx, view) {
       `bold 19px ${FONT}`, "#fbbf24", "center");
   }
   text(ctx, view.commentary || "", x + 18, y + 152, `italic 14.5px ${FONT}`, "#cbd5e1");
+  if (view.lastGrade) {
+    const g = view.lastGrade.grade;
+    ctx.fillStyle = g.startsWith("A") ? "#14532d" : g === "B" ? "#16405c" : "#451a03";
+    rr(ctx, x + 272, y + 128, 84, 30, 15); ctx.fill();
+    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 1.5; ctx.stroke();
+    text(ctx, `SHOT ${g}`, x + 314, y + 149, `bold 15px ${FONT}`, "#fef3c7", "center");
+  }
 }
 
 function drawHouseZoom(ctx, view) {
@@ -373,8 +381,8 @@ function drawControls(ctx, view) {
       mx + mw + 62, y + 82, `bold 15px ${FONT}`, "#5eead4");
     text(ctx, view.aim.prediction || "", x + 18, y + 126,
       `bold 15px ${FONT}`, "#5eead4");
-    text(ctx, "Click deliver · A/D curl · H advice · V replay",
-      x + 352, y + 126, `13px ${FONT}`, "#94a3b8");
+    text(ctx, "Click deliver · H advice · V replay",
+      x + 300, y + 126, `13px ${FONT}`, "#94a3b8");
     for (const key of Object.keys(BUTTONS)) {
       const b = BUTTONS[key];
       const active = view.preset === key;
@@ -390,7 +398,7 @@ function drawControls(ctx, view) {
   } else if (view.phase === "sliding") {
     const mine = view.state.turn === 0;
     text(ctx, mine ? "SWEEP! Hold SPACE or mouse to brush — farther and straighter"
-      : "Ember's stone is away…", x + 18, y + 34, `bold 16px ${FONT}`, "#e0f2fe");
+      : `${TEAMS[1].name}'s stone is away…`, x + 18, y + 34, `bold 16px ${FONT}`, "#e0f2fe");
     text(ctx, mine ? "Let go to let it curl and die. Sweeping is a decision, not a reflex."
       : view.aiLabel || "", x + 18, y + 62, `14.5px ${FONT}`, "#cbd5e1");
     // Sweep effort meter
@@ -403,10 +411,16 @@ function drawControls(ctx, view) {
       text(ctx, mine ? "not sweeping" : "", mx + mw / 2, y + 98,
         `bold 13px ${FONT}`, "#7d9db3", "center");
     }
-    text(ctx, "M mute · R restart match", x + 18, y + 132, `13px ${FONT}`, "#94a3b8");
+    text(ctx, "V replay last shot · M mute · R menu", x + 18, y + 132, `13px ${FONT}`, "#94a3b8");
+  } else if (view.phase === "replay") {
+    text(ctx, "⏪ Instant replay — watch the line and the contact",
+      x + 18, y + 34, `bold 16px ${FONT}`, "#fef3c7");
+    text(ctx, view.replay ? view.replay.label : "", x + 18, y + 62,
+      `14.5px ${FONT}`, "#cbd5e1");
+    text(ctx, "V replay last shot · M mute · R menu", x + 18, y + 132, `13px ${FONT}`, "#94a3b8");
   } else {
     text(ctx, view.controlHint || "", x + 18, y + 34, `bold 16px ${FONT}`, "#e0f2fe");
-    text(ctx, "M mute · R restart match", x + 18, y + 132, `13px ${FONT}`, "#94a3b8");
+    text(ctx, "V replay last shot · M mute · R menu", x + 18, y + 132, `13px ${FONT}`, "#94a3b8");
   }
 }
 
@@ -498,7 +512,7 @@ function drawMenu(ctx, view) {
   text(ctx, "AURORA BONSPIEL", cx, 196, `bold 64px ${FONT}`, "#f0f9ff", "center");
   text(ctx, "A curling night under the northern lights", cx, 232,
     `italic 21px ${FONT}`, "#7dd3fc", "center");
-  text(ctx, "You skip Aurora against the Ember club. Eight stones an end,",
+  text(ctx, "You skip Aurora. Eight stones an end, ice that changes,",
     cx, 272, `17px ${FONT}`, "#e2e8f0", "center");
   text(ctx, "guards, draws, freezes and takeouts — hammer to the last stone.",
     cx, 298, `17px ${FONT}`, "#e2e8f0", "center");
@@ -523,11 +537,16 @@ function drawMenu(ctx, view) {
   const p = MENU.play;
   ctx.fillStyle = "#0d9488"; rr(ctx, p.x, p.y, p.w, p.h, 14); ctx.fill();
   ctx.strokeStyle = "#5eead4"; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, "▶  PLAY THE FINAL", cx, p.y + 38, `bold 24px ${FONT}`, "#f0fdfa", "center");
+  text(ctx, "▶  PLAY THE FINAL", cx, p.y + 35, `bold 24px ${FONT}`, "#f0fdfa", "center");
+  const lb = MENU.ladder;
+  ctx.fillStyle = "#6b4408"; rr(ctx, lb.x, lb.y, lb.w, lb.h, 14); ctx.fill();
+  ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, "🏆  BONSPIEL LADDER — 3 clubs", cx, lb.y + 30,
+    `bold 19px ${FONT}`, "#fef3c7", "center");
   const tb = MENU.tutorial;
   ctx.fillStyle = "#16405c"; rr(ctx, tb.x, tb.y, tb.w, tb.h, 14); ctx.fill();
   ctx.strokeStyle = "rgba(125,211,252,0.5)"; ctx.lineWidth = 1.5; ctx.stroke();
-  text(ctx, "Learn to curl (2 min)", cx, tb.y + 33, `bold 19px ${FONT}`, "#e0f2fe", "center");
+  text(ctx, "Learn to curl (2 min)", cx, tb.y + 29, `bold 19px ${FONT}`, "#e0f2fe", "center");
   text(ctx, "Mouse aims · wheel sets weight · A/D curl · hold SPACE to sweep",
     cx, 640, `15px ${FONT}`, "#94a3b8", "center");
 }
@@ -546,11 +565,33 @@ function drawOverlay(ctx, view) {
   if (hint) text(ctx, hint, cx, 250 + h - 24, `bold 15px ${FONT}`, "#7dd3fc", "center");
 }
 
+function drawReplay(ctx, view) {
+  if (view.phase !== "replay" || !view.replay) return;
+  const trail = view.replay.trail || [];
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (let i = 1; i < trail.length; i++) {
+    const f = i / Math.max(1, trail.length);
+    ctx.strokeStyle = `rgba(251,191,36,${0.3 + f * 0.7})`;
+    ctx.lineWidth = 3 + f * 5;
+    ctx.beginPath();
+    ctx.moveTo(px(trail[i - 1].x), pz(trail[i - 1].z));
+    ctx.lineTo(px(trail[i].x), pz(trail[i].z));
+    ctx.stroke();
+  }
+  const label = `⏪ REPLAY · ${view.replay.label}`;
+  ctx.font = `bold 19px ${FONT}`;
+  const w = ctx.measureText(label).width + 48;
+  ctx.fillStyle = "rgba(69,26,3,0.88)"; rr(ctx, W / 2 - w / 2, 146, w, 36, 18); ctx.fill();
+  ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, label, W / 2, 170, `bold 19px ${FONT}`, "#fef3c7", "center");
+}
+
 export function drawScene(ctx, view) {
   drawSky(ctx, view.time);
   drawSheet(ctx);
   drawBrushTrail(ctx, view);
   drawAim(ctx, view);
+  drawReplay(ctx, view);
   const stones = [...view.state.stones].sort((a, b) => a.z - b.z);
   for (const s of stones) {
     if (s.out) continue;

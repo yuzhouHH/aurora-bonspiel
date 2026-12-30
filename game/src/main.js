@@ -25,6 +25,26 @@ const COMMENTARY = {
 
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
+// The bonspiel ladder: three clubs, three skips, one trophy. Each opponent
+// recolours team 1, brings her own difficulty and shot-selection style.
+export const OPPONENTS = [
+  { name: "Ember", short: "EMB", color: "#f0563a", dark: "#c2410c",
+    light: "#fdba74", difficulty: "club", style: "patient",
+    roundLabel: "Quarter-final", blurb: "the home club, friendly but stubborn" },
+  { name: "Glacier", short: "GLA", color: "#8b5cf6", dark: "#6d28d9",
+    light: "#c4b5fd", difficulty: "pro", style: "patient",
+    roundLabel: "Semi-final", blurb: "plays the percentages behind guards" },
+  { name: "Midnight", short: "MID", color: "#eab308", dark: "#a16207",
+    light: "#fde68a", difficulty: "champion", style: "aggressive",
+    roundLabel: "The Final", blurb: "hunts the takeout; bring your best" },
+];
+function applyOpponent(opp) {
+  Object.assign(TEAMS[1], {
+    name: opp.name, short: opp.short, color: opp.color,
+    dark: opp.dark, light: opp.light,
+  });
+}
+
 export function newMatch(endsTotal = 6) {
   return {
     stones: [], score: [0, 0], endScores: [], end: 1, endsTotal,
@@ -88,8 +108,11 @@ export class Game {
   }
 
   view() {
+    const state = this.phase === "replay" && this.replay && this.replay.frame
+      ? { ...this.state, stones: this.replay.frame.stones }
+      : this.state;
     return {
-      state: this.state, phase: this.phase, time: this.time,
+      state, phase: this.phase, time: this.time,
       message: this.message, commentary: this.commentary,
       controlHint: this.controlHint, aim: this.aim, preset: this.preset,
       sweeping: this.sweeping, brushTrail: this.brushTrail,
@@ -102,10 +125,35 @@ export class Game {
     };
   }
 
-  startMatch() {
+  startMatch(mode = "final") {
+    this.mode = mode;
+    if (mode === "ladder") {
+      this.ladder = { round: 0, results: [],
+        roundLabel: OPPONENTS[0].roundLabel };
+      this.startLadderMatch();
+      return;
+    }
+    this.ladder = null;
+    applyOpponent(OPPONENTS[0]);
+    this.beginMatch(this.menu.difficulty);
+  }
+
+  startLadderMatch() {
+    const opp = OPPONENTS[this.ladder.round];
+    this.ladder.roundLabel = opp.roundLabel;
+    applyOpponent(opp);
+    this.beginMatch(opp.difficulty);
+    this.message = `${opp.roundLabel}: Aurora vs ${opp.name} — ${opp.blurb}.`;
+  }
+
+  beginMatch(difficultyId) {
     this.state = newMatch(this.menu.ends);
-    this.difficultyName = DIFFICULTIES.find((d) => d.id === this.menu.difficulty).name;
+    this.difficultyId = difficultyId;
+    this.difficultyName = DIFFICULTIES.find((d) => d.id === difficultyId).name;
     this.tutorial = null;
+    this.lastGrade = null;
+    this.lastReplay = null;
+    this.stats = { shots: 0, gradePoints: 0, takeouts: 0, shotStones: 0 };
     startEnd(this.state);
     this.message = `End 1 — you have the hammer. ${TEAMS[1].name} throws first.`;
     this.commentary = `Ice report: ${this.state.ice.name} — ${this.state.ice.note}.`;
@@ -128,12 +176,14 @@ export class Game {
     } else {
       this.phase = "aiThink";
       this.aiTimer = 1.0;
-      this.message = "Ember's skip is reading the house…";
+      this.message = `${TEAMS[1].name}'s skip is reading the house…`;
       this.aiShot = chooseShot({
         stones: s.stones, team: 1, hammer: s.hammer === 1,
         stonesLeft: 8 - s.thrownByTeam[1], thrownCount: s.thrownCount,
         end: s.end, endsTotal: s.endsTotal, score: s.score,
-        difficulty: this.menu.difficulty,
+        difficulty: this.difficultyId || this.menu.difficulty,
+        style: this.mode === "ladder"
+          ? OPPONENTS[this.ladder.round].style : "patient",
       });
       this.aiLabel = this.aiShot.label;
     }
@@ -232,7 +282,10 @@ export class Game {
     s.thrownCount++;
     this.phase = "sliding";
     this.brushTrail = [];
-    this.message = team === 0 ? "Stone away!" : `Ember: ${this.aiLabel}`;
+    // Record the shot for instant replay (V after it settles).
+    this.recording = { frames: [], label: team === 0
+      ? "Your stone" : `${TEAMS[1].name}: ${this.aiLabel}`, team };
+    this.message = team === 0 ? "Stone away!" : `${TEAMS[1].name}: ${this.aiLabel}`;
     sfx.release();
     sfx.startRumble();
   }
@@ -242,12 +295,36 @@ export class Game {
     this.deliver(0, this.aim.angle, this.aim.power, this.aim.curlDir, this.aim.curlAmt);
   }
 
+  startReplay() {
+    if (!this.lastReplay || this.phase === "sliding"
+        || this.phase === "aiThink" || this.phase === "menu") return;
+    this.replayReturn = this.phase;
+    this.replay = { ...this.lastReplay, t: 0 };
+    this.phase = "replay";
+  }
+
   update(dt) {
     this.time += dt;
     for (const p of this.particles) {
       p.x += p.vx * dt; p.z += p.vz * dt; p.life -= dt * 1.6;
     }
     this.particles = this.particles.filter((p) => p.life > 0);
+
+    if (this.phase === "replay" && this.replay) {
+      this.replay.t += dt * 0.85;   // a touch slower than live
+      const frames = this.replay.frames;
+      const idx = Math.min(frames.length - 1,
+        Math.floor(this.replay.t * 30));
+      this.replay.frame = frames[idx];
+      this.replay.trail = frames.slice(0, idx + 1)
+        .map((f) => f.delivered).filter(Boolean);
+      if (idx >= frames.length - 1 && this.replay.t > frames.length / 30 + 0.8) {
+        this.phase = this.replayReturn || "aim";
+        this.replay = null;
+        if (this.phase === "aim") this.refreshGhost();
+      }
+      return;
+    }
 
     if (this.phase === "aiThink") {
       this.aiTimer -= dt;
@@ -287,6 +364,15 @@ export class Game {
         }
       }
     }
+    if (this.recording) {
+      const delivered = this.state.stones.find((st) => st.delivered);
+      this.recording.frames.push({
+        stones: cloneStones(this.state.stones),
+        delivered: delivered ? { x: delivered.x, z: delivered.z } : null,
+        sweeping: !!sweeping,
+      });
+      if (this.recording.frames.length > 900) this.recording.frames.shift();
+    }
     const fastest = Math.max(0, ...this.state.stones.map(
       (st) => (st.out ? 0 : Math.hypot(st.vx, st.vz))));
     sfx.setRumble(fastest / 7);
@@ -298,8 +384,27 @@ export class Game {
 
   settle() {
     const s = this.state;
+    if (this.recording && this.recording.frames.length > 5) {
+      this.lastReplay = this.recording;
+    }
+    this.recording = null;
     const notes = settleThrow(s.stones, this.thrownStone, this.beforeThrow,
       s.thrownCount);
+    // Grade the player's shot by how much it improved Aurora's position,
+    // using the same evaluation the AI skip thinks with.
+    if (this.thrownStone.team === 0 && !this.tutorial) {
+      const delta = evaluate(s.stones, 0) - evaluate(this.beforeThrow, 0);
+      const grade = delta >= 6 ? "A+" : delta >= 3.5 ? "A"
+        : delta >= 1.5 ? "B" : delta >= 0 ? "C" : "D";
+      this.lastGrade = { grade, delta };
+      this.stats.shots++;
+      this.stats.gradePoints += { "A+": 4.3, A: 4, B: 3, C: 2, D: 1 }[grade];
+      if (this.thrownStone.touched && notes.includes("knocked-out")) {
+        this.stats.takeouts++;
+      }
+      const countingNow = countingStones(s.stones);
+      if (countingNow[0] === this.thrownStone) this.stats.shotStones++;
+    }
     const result = scoreEnd(s.stones);
     const counting = countingStones(s.stones);
     if (notes.includes("hog")) { this.commentary = pick(COMMENTARY.hog); sfx.groan(); }
@@ -341,7 +446,7 @@ export class Game {
       ? `${TEAMS[result.team].name} scores ${result.points}!`
       : "Blank end";
     const lines = [
-      `End ${s.end} of ${s.endsTotal} · Aurora ${s.score[0]} — ${s.score[1]} Ember`,
+      `End ${s.end} of ${s.endsTotal} · Aurora ${s.score[0]} — ${s.score[1]} ${TEAMS[1].name}`,
       result
         ? (steal ? pick(COMMENTARY.steal)
           : `${TEAMS[s.hammer].name} takes the hammer into the next end.`)
@@ -350,14 +455,51 @@ export class Game {
     if (s.end >= s.endsTotal && s.score[0] !== s.score[1]) {
       const winner = s.score[0] > s.score[1] ? 0 : 1;
       this.phase = "matchOver";
-      this.overlay = {
-        title: winner === 0 ? "🏆 Aurora wins the bonspiel!" : "Ember takes the final",
-        lines: [...lines,
-          winner === 0 ? "The Frostline trophy stays home. Sweeping, skipping, done."
-            : "A fine final. Shake hands, then run it back."],
-        hint: "Click or press SPACE for the menu",
-      };
-      if (winner === 0) sfx.cheer(true); else sfx.groan();
+      const avg = this.stats.shots
+        ? (this.stats.gradePoints / this.stats.shots).toFixed(1) : "—";
+      const statsLine = `Your shots: grade average ${avg} · `
+        + `${this.stats.takeouts} takeouts · ${this.stats.shotStones} shot stones`;
+      if (this.mode === "ladder") {
+        const opp = OPPONENTS[this.ladder.round];
+        this.ladder.results.push(
+          `${opp.roundLabel}: Aurora ${s.score[0]}–${s.score[1]} ${opp.name}`);
+        if (winner === 0 && this.ladder.round < OPPONENTS.length - 1) {
+          const next = OPPONENTS[this.ladder.round + 1];
+          this.overlay = {
+            title: `${opp.roundLabel} won! 🎉`,
+            lines: [...this.ladder.results, statsLine,
+              `Next: ${next.roundLabel} vs ${next.name} — ${next.blurb}.`],
+            hint: `Click or press SPACE for the ${next.roundLabel.toLowerCase()}`,
+          };
+          sfx.cheer(true);
+        } else if (winner === 0) {
+          this.overlay = {
+            title: "🏆 Aurora wins the bonspiel!",
+            lines: [...this.ladder.results, statsLine,
+              "Three clubs beaten under the northern lights. The trophy is yours."],
+            hint: "Click or press SPACE for the menu",
+          };
+          sfx.cheer(true);
+        } else {
+          this.overlay = {
+            title: `${opp.name} ends the run`,
+            lines: [...this.ladder.results, statsLine,
+              "Shake hands. The ladder will be here tomorrow night."],
+            hint: "Click or press SPACE for the menu",
+          };
+          sfx.groan();
+        }
+      } else {
+        this.overlay = {
+          title: winner === 0 ? "🏆 Aurora wins the bonspiel!"
+            : `${TEAMS[1].name} takes the final`,
+          lines: [...lines, statsLine,
+            winner === 0 ? "The Frostline trophy stays home. Sweeping, skipping, done."
+              : "A fine final. Shake hands, then run it back."],
+          hint: "Click or press SPACE for the menu",
+        };
+        if (winner === 0) sfx.cheer(true); else sfx.groan();
+      }
     } else {
       if (s.end >= s.endsTotal) {
         s.endsTotal++;
@@ -379,8 +521,16 @@ export class Game {
       this.nextTurn();
     } else if (this.phase === "matchOver") {
       this.overlay = null;
+      // Ladder: a win before the final advances to the next club.
+      if (this.mode === "ladder" && this.state.score[0] > this.state.score[1]
+          && this.ladder.round < OPPONENTS.length - 1) {
+        this.ladder.round++;
+        this.startLadderMatch();
+        return;
+      }
       this.phase = "menu";
       this.message = "";
+      applyOpponent(OPPONENTS[0]);
     }
   }
 
@@ -485,38 +635,63 @@ export function buildShotView(name) {
     game.message = "Stone away — sweep, sweep!";
     game.commentary = "The sweepers are on it, holding the line.";
   } else if (name === "takeout") {
+    // Instant replay of a real simulated takeout: record the throw with
+    // the game's own physics, then freeze it just after contact.
+    s.ice = setIce("standard");
     s.stones = [
-      stoneAt(1, SHEET.teeX + 0.62, 0.52), stoneAt(0, SHEET.teeX - 0.15, 0.1),
-      stoneAt(1, SHEET.teeX + 1.25, -0.7), stoneAt(0, SHEET.hogX + 1.6, -0.1),
-      stoneAt(1, SHEET.teeX - 1.05, 1.15),
+      stoneAt(1, SHEET.teeX + 0.1, 0.15), stoneAt(0, SHEET.teeX - 0.75, -0.85),
+      stoneAt(1, SHEET.teeX + 1.15, -0.75), stoneAt(0, SHEET.hogX + 1.6, -0.1),
     ];
-    const stone = makeStone(0, SHEET.teeX - 0.95, -0.32);
-    stone.delivered = true; stone.moving = true;
-    stone.vx = 3.4; stone.vz = 0.5; stone.curlDir = -1; stone.curlAmt = 0.75;
-    s.stones.push(stone);
+    const frames = [];
+    const simStones = cloneStones(s.stones);
+    const thrown = makeStone(0, SHEET.hackX, 0);
+    thrown.delivered = true;
+    launch(thrown, 0.004, 8.7, 1, 0.35);
+    simStones.push(thrown);
+    let contactAt = -1;
+    for (let i = 0; i < 600 && anyMoving(simStones); i++) {
+      const events = stepStones(simStones, 1 / 60, false);
+      if (events.length && contactAt < 0) contactAt = frames.length;
+      if (i % 2 === 0) {
+        frames.push({ stones: cloneStones(simStones),
+          delivered: { x: thrown.x, z: thrown.z }, sweeping: false });
+      }
+    }
+    const freeze = Math.min(frames.length - 1, (contactAt > 0 ? contactAt : 60) + 3);
     s.thrownByTeam = [7, 7]; s.thrownCount = 14; s.turn = 0;
-    game.phase = "sliding";
-    game.thrownStone = stone;
-    game.particles = Array.from({ length: 14 }, (_, i) => ({
-      x: SHEET.teeX - 0.5 + Math.cos(i * 2.4) * 0.35,
-      z: -0.1 + Math.sin(i * 2.4) * 0.35,
-      vx: 0, vz: 0, r: 2.6, life: 0.8, color: "#e0f2fe",
-    }));
+    game.phase = "replay";
+    game.replay = { frames, frame: frames[freeze],
+      trail: frames.slice(0, freeze + 1).map((f) => f.delivered),
+      label: "Your stone · takeout", t: freeze / 30 };
+    game.lastGrade = { grade: "A", delta: 4.2 };
     game.message = "Takeout weight — granite on granite!";
-    game.commentary = "That one is gone. The house turns teal.";
+    game.commentary = "Replay: granite on granite.";
   } else if (name === "score") {
+    // Bonspiel ladder: quarter-final won, Glacier waits in the semi.
     s.stones = [
       stoneAt(0, SHEET.teeX + 0.18, 0.22), stoneAt(0, SHEET.teeX - 0.55, -0.5),
       stoneAt(0, SHEET.teeX + 0.75, -0.62), stoneAt(1, SHEET.teeX + 1.3, 0.75),
       stoneAt(1, SHEET.hogX + 1.7, 0.1), stoneAt(0, SHEET.hogX + 2.5, 1.45),
     ];
     s.thrownByTeam = [8, 8]; s.thrownCount = 16;
-    s.score = [7, 3];
-    s.endScores = [[2, 0], [0, 3], [3, 0]];
-    game.phase = "endSummary";
-    game.message = "Aurora scores 3!";
-    game.commentary = "Three teal stones closer than Ember's best.";
-    game.controlHint = "End 3 complete — click for the next end.";
+    s.score = [7, 3]; s.end = 6;
+    s.endScores = [[2, 0], [0, 3], [3, 0], [1, 0], [0, 0], [1, 0]];
+    s.ice = setIce("frosty");
+    game.mode = "ladder";
+    game.ladder = { round: 0, roundLabel: "Quarter-final",
+      results: ["Quarter-final: Aurora 7–3 Ember"] };
+    game.stats = { shots: 24, gradePoints: 82, takeouts: 5, shotStones: 9 };
+    game.lastGrade = { grade: "A+", delta: 6.4 };
+    game.phase = "matchOver";
+    game.overlay = {
+      title: "Quarter-final won! 🎉",
+      lines: ["Quarter-final: Aurora 7–3 Ember",
+        "Your shots: grade average 3.4 · 5 takeouts · 9 shot stones",
+        "Next: Semi-final vs Glacier — plays the percentages behind guards."],
+      hint: "Click or press SPACE for the semi-final",
+    };
+    game.message = "Aurora wins the quarter-final!";
+    game.commentary = "Frosty ice — Aurora read it best.";
   }
   game.time = 12.5;
   return game.view();
@@ -569,7 +744,8 @@ if (typeof document !== "undefined") {
     if (game.phase === "menu") {
       for (const b of MENU.ends) if (inRect(p, b)) { game.menu.ends = b.n; sfx.click(); return; }
       for (const b of MENU.diffs) if (inRect(p, b)) { game.menu.difficulty = b.id; sfx.click(); return; }
-      if (inRect(p, MENU.play)) { sfx.click(); game.startMatch(); return; }
+      if (inRect(p, MENU.play)) { sfx.click(); game.startMatch("final"); return; }
+      if (inRect(p, MENU.ladder)) { sfx.click(); game.startMatch("ladder"); return; }
       if (inRect(p, MENU.tutorial)) { sfx.click(); game.startTutorial(); return; }
       return;
     }
@@ -595,6 +771,7 @@ if (typeof document !== "undefined") {
   window.addEventListener("keydown", (ev) => {
     const key = ev.key.toLowerCase();
     if (key === "m") { game.commentary = sfx.toggleMute() ? "Sound off." : "Sound on."; }
+    if (key === "v") game.startReplay();
     if (key === "r" && game.phase !== "menu") {
       game.phase = "menu"; game.overlay = null; game.tutorial = null;
       game.message = ""; sfx.stopRumble();
